@@ -63,7 +63,7 @@ async function deleteRaw(key, message) {
 // secret (it's already a private, high-entropy env var, so this avoids
 // needing yet another secret just for token signing).
 const TOKEN_SECRET = GITHUB_TOKEN || "";
-const TOKEN_MAX_AGE_MS = 96 * 3600000;
+const TOKEN_MAX_AGE_MS = 90 * 24 * 3600000; // 3 mesice
 
 function signEmployeeToken(employeeId) {
   const expiry = Date.now() + TOKEN_MAX_AGE_MS;

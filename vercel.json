@@ -1,5 +1,9 @@
 {
   "rewrites": [
-    { "source": "/", "destination": "/DH_timesheet.html" }
-  ]
+    {
+      "source": "/",
+      "destination": "/DH_timesheet.html"
+    }
+  ],
+  "ignoreCommand": "[ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . \":(exclude)data\""
 }
