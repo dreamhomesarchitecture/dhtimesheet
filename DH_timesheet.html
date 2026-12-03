@@ -8263,8 +8263,9 @@ function adminTemplate(){
       ${state.phaseEditError ? `<div class="q-hint" style="color:var(--danger);flex-basis:100%;margin:6px 0 0;">${esc(state.phaseEditError)}</div>` : ``}
     </div>` : `
     <div class="resp-item">
-      <div><span class="entry-phase">${esc(p.id)}</span> ${esc(p.name)}${p.dhOnly ? ` <span class="meta">· jen pro DH (000)</span>` : ``}</div>
-      <div style="display:flex;gap:4px;">
+      <div><span class="entry-phase">${esc(p.id)}</span> ${esc(p.name)}</div>
+      <div style="display:flex;gap:4px;align-items:center;">
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-right:6px;white-space:nowrap;" title="${PHASE_IDS_LOCKED.includes(p.id) ? "U této pevné fáze to nejde změnit." : "Zaškrtnuto = fáze se nabízí jen u projektu 000 (DH), u ostatních projektů ne."}"><input type="checkbox" class="phase-dhonly-toggle" data-id="${esc(p.id)}" ${phaseDhOnly(p) ? "checked" : ""} ${PHASE_IDS_LOCKED.includes(p.id) ? "disabled" : ""}> jen DH (000)</label>
         <button class="icon-btn" data-action="edit-phase" data-id="${esc(p.id)}" title="Upravit zkratku a popis">✎</button>
         <button class="icon-btn" data-action="move-phase" data-dir="up" data-id="${esc(p.id)}" title="Posunout výš" aria-label="Posunout výš" ${i === 0 ? "disabled" : ""}>↑</button>
         <button class="icon-btn" data-action="move-phase" data-dir="down" data-id="${esc(p.id)}" title="Posunout níž" aria-label="Posunout níž" ${i === arr.length - 1 ? "disabled" : ""}>↓</button>
@@ -8410,7 +8411,7 @@ function adminTemplate(){
       <div class="admin-block${state.adminOpenSection === "phases" ? " is-open" : ""}">
         ${adminSectionHeader("phases", `Fáze (${state.config.phases.length})`)}
         ${state.adminOpenSection === "phases" ? `
-        <p class="q-hint" style="margin:0 0 12px;">Šipkami určíte pořadí fází. Platí ve všech projektech, bez ohledu na to, kdy byla která fáze přidána.</p>
+        <p class="q-hint" style="margin:0 0 12px;">Šipkami určíte pořadí fází. Platí ve všech projektech, bez ohledu na to, kdy byla která fáze přidána. Zaškrtnutím „jen DH (000)“ se fáze nabízí jen u projektu 000 a u ostatních projektů zmizí z nabídky; hodiny, které už pod ní jsou zapsané, zůstávají.</p>
         ${phaseRows}
         <section class="zone zone-entry">
         <div class="zone-title"><span>Přidat fázi</span></div>
@@ -9967,6 +9968,13 @@ function bindAdmin(){
     await saveConfig();
     render();
   }));
+  document.querySelectorAll('.phase-dhonly-toggle').forEach(cb => cb.onchange = async () => {
+    const ph = state.config.phases.find(x => x.id === cb.getAttribute("data-id"));
+    if(!ph || PHASE_IDS_LOCKED.includes(ph.id)) return;
+    if(cb.checked) ph.dhOnly = true; else delete ph.dhOnly;
+    await saveConfig();
+    render();
+  });
   document.querySelectorAll('[data-action="edit-phase"]').forEach(b => b.onclick = () => setState({ editingPhaseId: b.getAttribute("data-id"), phaseEditError: "", phaseEditDraft: null }));
   document.querySelectorAll('[data-action="cancel-phase-edit"]').forEach(b => b.onclick = () => setState({ editingPhaseId: null, phaseEditError: "", phaseEditDraft: null }));
   document.querySelectorAll('[data-action="save-phase-edit"]').forEach(b => b.onclick = async () => {
