@@ -1199,6 +1199,8 @@ function excelDateToISO(dateVal){
 const BUILT_IN_PHASES = [{ id: "DOV", name: "Dovolená" }, { id: "NN", name: "Nezatříděné" }, { id: "SS", name: "Státní svátek" }];
 // Fáze, které existují jen v projektu 000 a nikdy se nenabízejí u jiných projektů.
 const BUILT_IN_ONLY_PHASES = ["DOV", "SS"];
+// Fáze „jen pro DH“: DOV a SS vždy, ostatní podle přepínače v Nastavení → Fáze (ph.dhOnly). Takové fáze se nenabízejí u jiných projektů než 000.
+function phaseDhOnly(ph){ return !!ph && (BUILT_IN_ONLY_PHASES.includes(ph.id) || !!ph.dhOnly); }
 // First phase in the list is the preselected one: Nezatridene by default, never Dovolena.
 const FIXED_PROJECT_PHASES = { "000": ["NN", "DOV", "SS"] };
 // Projekt 002 (OF - nezatříděné) je teď běžný projekt s fázemi; bez fáze se zapisuje jen projekt označený „phaseless“.
@@ -1279,11 +1281,11 @@ function phasesForProject(project){
   if(project && FIXED_PROJECT_PHASES[project.id]){
     const fixed = FIXED_PROJECT_PHASES[project.id].map(id => state.config.phases.find(ph => ph.id === id) || BUILT_IN_PHASES.find(ph => ph.id === id));
     // Pevné fáze jsou vždy první (předvybrané je Nezatříděné); za ně přijdou fáze, které správce přidal u projektu, v pořadí z Nastavení → Fáze.
-    const extra = state.config.phases.filter(ph => (project.phaseIds || []).includes(ph.id) && !FIXED_PROJECT_PHASES[project.id].includes(ph.id) && !BUILT_IN_ONLY_PHASES.includes(ph.id));
+    const extra = state.config.phases.filter(ph => !FIXED_PROJECT_PHASES[project.id].includes(ph.id) && !BUILT_IN_ONLY_PHASES.includes(ph.id) && (ph.dhOnly || (project.phaseIds || []).includes(ph.id)));
     return fixed.concat(extra);
   }
   if(!project || !project.phaseIds || project.phaseIds.length === 0) return [];
-  return state.config.phases.filter(ph => project.phaseIds.includes(ph.id));
+  return state.config.phases.filter(ph => project.phaseIds.includes(ph.id) && !ph.dhOnly);
 }
 // Hodinová sazba se zadává ze tří částí (Kč/h): plat, nulové projekty a chod kanceláře. Součet je sazba, se kterou se počítá.
 function ratePartsOf(r){
@@ -4362,7 +4364,7 @@ function bulkToolbarHtml(listId, kind, items, ctxProjectId){
   const target = (state.bulkTarget || {})[listId] || {};
   const projOptions = `<option value="">— ponechat projekt —</option>` + state.config.projects.map(pr => `<option value="${esc(pr.id)}" ${target.projectId === pr.id ? "selected" : ""}>#${esc(pr.id)} ${esc(pr.name)}</option>`).join("");
   const phaseProject = state.config.projects.find(pr => pr.id === (target.projectId || ctxProjectId));
-  const phaseList = phaseProject ? phasesForProject(phaseProject) : state.config.phases.filter(ph => !BUILT_IN_ONLY_PHASES.includes(ph.id));
+  const phaseList = phaseProject ? phasesForProject(phaseProject) : state.config.phases.filter(ph => !phaseDhOnly(ph));
   const phaseOptions = `<option value="">— ponechat fázi —</option>`
     + (kind === "cost" ? `<option value="-" ${target.phaseId === "-" ? "selected" : ""}>— bez fáze —</option>` : ``)
     + phaseList.map(ph => `<option value="${esc(ph.id)}" ${target.phaseId === ph.id ? "selected" : ""}>${esc(ph.id)} — ${esc(ph.name)}</option>`).join("");
@@ -5598,9 +5600,9 @@ function projectDetailPageHtml(){
 
         ${FIXED_PROJECT_PHASES[p.id] ? `
         <div style="margin-top:24px;padding-top:18px;border-top:1px solid var(--line);">
-          <p class="q-hint" style="margin:0 0 10px;">Pevné fáze (nejdou odebrat): ${FIXED_PROJECT_PHASES[p.id].map(id => esc((BUILT_IN_PHASES.find(ph => ph.id === id) || {}).name || id)).join(", ")}. Další fáze si můžete přidat kliknutím – zaměstnanec si pak u hodin vybírá z pevných i z přidaných. Nové fáze se zakládají v Nastavení → Fáze.</p>
+          <p class="q-hint" style="margin:0 0 10px;">Pevné fáze (nejdou odebrat): ${FIXED_PROJECT_PHASES[p.id].map(id => esc((BUILT_IN_PHASES.find(ph => ph.id === id) || {}).name || id)).join(", ")}. Další fáze si můžete přidat kliknutím – zaměstnanec si pak u hodin vybírá z pevných i z přidaných. Nové fáze se zakládají v Nastavení → Fáze; fáze označené „jen pro DH“ se zde nabízejí automaticky${state.config.phases.filter(ph => ph.dhOnly && !BUILT_IN_ONLY_PHASES.includes(ph.id)).length ? " (" + state.config.phases.filter(ph => ph.dhOnly && !BUILT_IN_ONLY_PHASES.includes(ph.id)).map(ph => esc(ph.id)).join(", ") + ")" : ""}.</p>
           <div class="phase-picker">
-            ${state.config.phases.filter(ph => !BUILT_IN_ONLY_PHASES.includes(ph.id) && !FIXED_PROJECT_PHASES[p.id].includes(ph.id)).map(ph => `<button type="button" class="phase-chip ${(p.phaseIds || []).includes(ph.id) ? "selected" : ""}" title="${esc(ph.name)}" data-action="toggle-project-phase" data-project-id="${esc(p.id)}" data-phase-id="${esc(ph.id)}">${esc(ph.id)}</button>`).join("")}
+            ${state.config.phases.filter(ph => !phaseDhOnly(ph) && !FIXED_PROJECT_PHASES[p.id].includes(ph.id)).map(ph => `<button type="button" class="phase-chip ${(p.phaseIds || []).includes(ph.id) ? "selected" : ""}" title="${esc(ph.name)}" data-action="toggle-project-phase" data-project-id="${esc(p.id)}" data-phase-id="${esc(ph.id)}">${esc(ph.id)}</button>`).join("")}
           </div>
           ${(() => {
             const fe = (state.adminEntriesFlat || []).filter(en => en.projectId === p.id);
@@ -5620,7 +5622,7 @@ function projectDetailPageHtml(){
         <div style="margin-top:24px;padding-top:18px;border-top:1px solid var(--line);">
           <p class="q-hint" style="margin:0 0 10px;">Fáze dostupné pro tento projekt. Nic vybráno = zaměstnanci u něj neuvidí žádnou fázi.</p>
           <div class="phase-picker">
-            ${state.config.phases.filter(ph => !BUILT_IN_ONLY_PHASES.includes(ph.id)).map(ph => `<button type="button" class="phase-chip ${phaseIds.includes(ph.id) ? "selected" : ""}" data-action="toggle-project-phase" data-project-id="${esc(p.id)}" data-phase-id="${esc(ph.id)}">${esc(ph.id)}</button>`).join("")}
+            ${state.config.phases.filter(ph => !phaseDhOnly(ph)).map(ph => `<button type="button" class="phase-chip ${phaseIds.includes(ph.id) ? "selected" : ""}" data-action="toggle-project-phase" data-project-id="${esc(p.id)}" data-phase-id="${esc(ph.id)}">${esc(ph.id)}</button>`).join("")}
           </div>
         </div>
         ${phaseIds.length ? `
@@ -8252,6 +8254,7 @@ function adminTemplate(){
       <div style="display:flex;gap:8px;flex:1;flex-wrap:wrap;">
         <input type="text" class="phase-edit-id" value="${esc(state.phaseEditDraft ? state.phaseEditDraft.id : p.id)}" ${PHASE_IDS_LOCKED.includes(p.id) ? `disabled title="Tuto zkratku používá aplikace pro pevné fáze projektu 000, nelze ji změnit."` : ""} style="width:100px;padding:6px 8px;font-size:13px;" aria-label="Zkratka">
         <input type="text" class="phase-edit-name" value="${esc(state.phaseEditDraft ? state.phaseEditDraft.name : p.name)}" style="flex:1;min-width:200px;padding:6px 8px;font-size:13px;" aria-label="Popis fáze">
+        ${PHASE_IDS_LOCKED.includes(p.id) ? `` : `<label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" class="phase-edit-dhonly" ${(state.phaseEditDraft ? state.phaseEditDraft.dhOnly : p.dhOnly) ? "checked" : ""}> jen pro DH (000)</label>`}
       </div>
       <div style="display:flex;gap:4px;">
         <button type="button" class="icon-btn" data-action="save-phase-edit" title="Uložit">✓</button>
@@ -8260,7 +8263,7 @@ function adminTemplate(){
       ${state.phaseEditError ? `<div class="q-hint" style="color:var(--danger);flex-basis:100%;margin:6px 0 0;">${esc(state.phaseEditError)}</div>` : ``}
     </div>` : `
     <div class="resp-item">
-      <div><span class="entry-phase">${esc(p.id)}</span> ${esc(p.name)}</div>
+      <div><span class="entry-phase">${esc(p.id)}</span> ${esc(p.name)}${p.dhOnly ? ` <span class="meta">· jen pro DH (000)</span>` : ``}</div>
       <div style="display:flex;gap:4px;">
         <button class="icon-btn" data-action="edit-phase" data-id="${esc(p.id)}" title="Upravit zkratku a popis">✎</button>
         <button class="icon-btn" data-action="move-phase" data-dir="up" data-id="${esc(p.id)}" title="Posunout výš" aria-label="Posunout výš" ${i === 0 ? "disabled" : ""}>↑</button>
@@ -8394,7 +8397,7 @@ function adminTemplate(){
           <div class="field-row" style="margin-top:10px;">
             <label class="field-label">Fáze (nepovinné, jde doplnit i později)</label>
             <div class="phase-picker" id="new-project-phase-picker">
-              ${state.config.phases.filter(ph => !BUILT_IN_ONLY_PHASES.includes(ph.id)).map(ph => `<button type="button" class="phase-chip" data-phase-id="${esc(ph.id)}">${esc(ph.id)}</button>`).join("")}
+              ${state.config.phases.filter(ph => !phaseDhOnly(ph)).map(ph => `<button type="button" class="phase-chip" data-phase-id="${esc(ph.id)}">${esc(ph.id)}</button>`).join("")}
             </div>
           </div>
           ${state.projError ? `<div class="q-hint" style="color:var(--danger);margin:6px 0 0;">${esc(state.projError)}</div>` : ``}
@@ -8415,6 +8418,7 @@ function adminTemplate(){
           <div class="form-grid">
             <div class="field-row"><label class="field-label">Zkratka</label><input type="text" name="id" placeholder="např. AS" required></div>
             <div class="field-row"><label class="field-label">Název fáze</label><input type="text" name="name" required></div>
+            <div class="field-row"><label class="field-label">Kde se nabízí</label><label style="display:flex;align-items:center;gap:6px;padding:10px 0;font-size:14px;"><input type="checkbox" name="dhOnly" value="1"> jen pro DH (000) – u ostatních projektů se nenabídne</label></div>
             <div class="field-row"><button class="btn btn-tan btn-small" type="submit">+ Přidat</button></div>
           </div>
           ${state.phaseError ? `<div class="q-hint" style="color:var(--danger);margin:6px 0 0;">${esc(state.phaseError)}</div>` : ``}
@@ -9974,7 +9978,9 @@ function bindAdmin(){
     const idInput = row.querySelector(".phase-edit-id");
     const newId = idInput.disabled ? oldId : idInput.value.trim();
     const newName = row.querySelector(".phase-edit-name").value.trim();
-    const draft = { id: newId, name: newName };
+    const dhEl = row.querySelector(".phase-edit-dhonly");
+    const newDhOnly = dhEl ? dhEl.checked : !!phase.dhOnly;
+    const draft = { id: newId, name: newName, dhOnly: newDhOnly };
     if(!newId || !newName){ setState({ phaseEditError: "Vyplňte zkratku i popis fáze.", phaseEditDraft: draft }); return; }
     if(newId !== oldId && state.config.phases.some(x => x.id.toLowerCase() === newId.toLowerCase() && x.id !== oldId)){
       setState({ phaseEditError: "Tato zkratka už existuje.", phaseEditDraft: draft }); return;
@@ -9988,6 +9994,7 @@ function bindAdmin(){
       if(newId !== oldId) await renamePhaseEverywhere(oldId, newId);
       phase.name = newName;
       phase.id = newId;
+      if(newDhOnly) phase.dhOnly = true; else delete phase.dhOnly;
       sortProjectPhasesByMaster(state.config);
       await withRetry(() => storageSet("config", JSON.stringify(state.config)));
     } catch(err){
@@ -10086,7 +10093,7 @@ function bindAdmin(){
     if(state.config.phases.some(x => x.id.toLowerCase() === id.toLowerCase())){
       setState({ phaseError: "Tato zkratka už existuje." }); return;
     }
-    state.config.phases.push({ id, name });
+    state.config.phases.push(data.dhOnly ? { id, name, dhOnly: true } : { id, name });
     state.phaseError = "";
     await saveConfig();
     render();
