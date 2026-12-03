@@ -1277,7 +1277,10 @@ function sortProjectPhasesByMaster(config){
 }
 function phasesForProject(project){
   if(project && FIXED_PROJECT_PHASES[project.id]){
-    return FIXED_PROJECT_PHASES[project.id].map(id => state.config.phases.find(ph => ph.id === id) || BUILT_IN_PHASES.find(ph => ph.id === id));
+    const fixed = FIXED_PROJECT_PHASES[project.id].map(id => state.config.phases.find(ph => ph.id === id) || BUILT_IN_PHASES.find(ph => ph.id === id));
+    // Pevné fáze jsou vždy první (předvybrané je Nezatříděné); za ně přijdou fáze, které správce přidal u projektu, v pořadí z Nastavení → Fáze.
+    const extra = state.config.phases.filter(ph => (project.phaseIds || []).includes(ph.id) && !FIXED_PROJECT_PHASES[project.id].includes(ph.id) && !BUILT_IN_ONLY_PHASES.includes(ph.id));
+    return fixed.concat(extra);
   }
   if(!project || !project.phaseIds || project.phaseIds.length === 0) return [];
   return state.config.phases.filter(ph => project.phaseIds.includes(ph.id));
@@ -5595,7 +5598,21 @@ function projectDetailPageHtml(){
 
         ${FIXED_PROJECT_PHASES[p.id] ? `
         <div style="margin-top:24px;padding-top:18px;border-top:1px solid var(--line);">
-          <p class="q-hint" style="margin:0;">Fáze tohoto projektu jsou pevně dané a nejdou měnit: ${FIXED_PROJECT_PHASES[p.id].map(id => esc((BUILT_IN_PHASES.find(ph => ph.id === id) || {}).name || id)).join(", ")}. Zaměstnanec si u hodin vybírá jednu z nich.</p>
+          <p class="q-hint" style="margin:0 0 10px;">Pevné fáze (nejdou odebrat): ${FIXED_PROJECT_PHASES[p.id].map(id => esc((BUILT_IN_PHASES.find(ph => ph.id === id) || {}).name || id)).join(", ")}. Další fáze si můžete přidat kliknutím – zaměstnanec si pak u hodin vybírá z pevných i z přidaných. Nové fáze se zakládají v Nastavení → Fáze.</p>
+          <div class="phase-picker">
+            ${state.config.phases.filter(ph => !BUILT_IN_ONLY_PHASES.includes(ph.id) && !FIXED_PROJECT_PHASES[p.id].includes(ph.id)).map(ph => `<button type="button" class="phase-chip ${(p.phaseIds || []).includes(ph.id) ? "selected" : ""}" title="${esc(ph.name)}" data-action="toggle-project-phase" data-project-id="${esc(p.id)}" data-phase-id="${esc(ph.id)}">${esc(ph.id)}</button>`).join("")}
+          </div>
+          ${(() => {
+            const fe = (state.adminEntriesFlat || []).filter(en => en.projectId === p.id);
+            const blocks = phasesForProject(p).map(ph => {
+              const list = fe.filter(en => en.phaseId === ph.id);
+              if(!list.length) return "";
+              const by = {}; list.forEach(en => { by[en.employeeName] = (by[en.employeeName] || 0) + Number(en.hours || 0); });
+              const rows = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([name, h]) => `<div class="phase-employee-row"><span>${esc(name)}</span><span>${fmtH(h)}</span></div>`).join("");
+              return `<div class="phase-block" style="margin-top:10px;"><div class="phase-block-head"><span class="entry-phase">${esc(ph.id)}</span> ${esc(ph.name)} <b>${fmtH(list.reduce((t, en) => t + Number(en.hours || 0), 0))}</b></div><div class="phase-employees">${rows}</div></div>`;
+            }).join("");
+            return blocks ? `<div style="margin-top:14px;font-weight:700;font-size:14px;">Hodiny podle fází</div>${blocks}` : ``;
+          })()}
         </div>` : isPhaselessProject(p) ? `
         <div style="margin-top:24px;padding-top:18px;border-top:1px solid var(--line);">
           <p class="q-hint" style="margin:0;">Tomuto projektu nejde přiřadit žádná fáze — zaměstnanci u něj mohou zapisovat hodiny rovnou, bez volby fáze.</p>
@@ -8224,7 +8241,7 @@ function adminTemplate(){
     return `
     <div class="admin-project-item">
       <div class="admin-project-head" data-action="open-project-page" data-id="${esc(p.id)}" style="cursor:pointer;">
-        <span class="grow"><span class="entry-proj" data-project-id="${esc(p.id)}">#${esc(p.id)}</span> ${esc(p.name)} <span class="meta">${FIXED_PROJECT_PHASES[p.id] ? "· Nezatříděné, Dovolená, Státní svátek" : isPhaselessProject(p) ? "· bez fází" : (assignedCount ? `· ${assignedCount} fází` : "· žádné fáze")}${p.investor ? ` · ${esc(p.investor)}` : ``}</span></span>
+        <span class="grow"><span class="entry-proj" data-project-id="${esc(p.id)}">#${esc(p.id)}</span> ${esc(p.name)} <span class="meta">${FIXED_PROJECT_PHASES[p.id] ? `· Nezatříděné, Dovolená, Státní svátek${(p.phaseIds || []).filter(id => !FIXED_PROJECT_PHASES[p.id].includes(id)).length ? " + " + (p.phaseIds || []).filter(id => !FIXED_PROJECT_PHASES[p.id].includes(id)).length + " další" : ""}` : isPhaselessProject(p) ? "· bez fází" : (assignedCount ? `· ${assignedCount} fází` : "· žádné fáze")}${p.investor ? ` · ${esc(p.investor)}` : ``}</span></span>
         <button class="icon-btn icon-btn-del" data-action="delete-project" data-id="${esc(p.id)}" title="Smazat">${ICON_TRASH}</button>
       </div>
     </div>`;
@@ -9876,7 +9893,7 @@ function bindAdmin(){
     const projectId = b.getAttribute("data-project-id");
     const phaseId = b.getAttribute("data-phase-id");
     const project = state.config.projects.find(x => x.id === projectId);
-    if(!project || project.phaseless || isPhaselessProject(project)) return;
+    if(!project || ((project.phaseless || isPhaselessProject(project)) && !FIXED_PROJECT_PHASES[project.id])) return;
     if(!project.phaseIds) project.phaseIds = [];
     const idx = project.phaseIds.indexOf(phaseId);
     if(idx === -1) project.phaseIds.push(phaseId); else project.phaseIds.splice(idx, 1);
